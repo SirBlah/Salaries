@@ -142,7 +142,7 @@ def render_new_group_class_membership_form():
         # For this refactor, I'll assume direct attribute access and that the DTO structure supports this.
         # If 'is_active' was a boolean field in the DTO, it would be simpler.
         # Given MemberView DTO now has is_active: int (0 or 1)
-        member_options = {member.id: f"{member.name} (ID: {member.id})" for member in all_members if member.is_active == 1}
+        member_options = {member.id: f"{member.name} (ID: {member.id})" for member in all_members if member.is_active}
         if not member_options:
             st.warning("No active members available to create a membership for.")
             return
@@ -161,7 +161,7 @@ def render_new_group_class_membership_form():
         # We need a display name. Let's construct it from name and duration or use plan.name if that's sufficient.
         plan_options = {
             plan.id: f"{plan.name} ({plan.duration_days} days, ₹{plan.price or 0:.2f})"
-            for plan in all_group_plans if plan.status == 'Active' # Assuming 'Active' status
+            for plan in all_group_plans if plan.is_active  # Use boolean is_active
         }
         if not plan_options:
             st.warning("No active group plans available.")
@@ -209,7 +209,7 @@ def render_new_pt_membership_form():
         # Filter for active members based on MemberView.is_active (int)
         member_options = {
             member.id: f"{member.name} (ID: {member.id})"
-            for member in all_members_for_pt_form if member.is_active == 1
+            for member in all_members_for_pt_form if member.is_active
         }
         if not member_options:
             st.warning("No active members available to create a PT membership for.")
@@ -332,7 +332,7 @@ def render_memberships_tab():
             # Fetch all members then filter for active ones for member selection (only for "Add New")
             try:
                 all_members = api.get_all_members_for_view()
-                active_members = [member for member in all_members if member.is_active == 1] # UI-side filtering
+                active_members = [member for member in all_members if member.is_active]  # UI-side filtering
                 member_options_for_select = {member.id: f"{member.name} (ID: {member.id})" for member in active_members}
             except Exception as e:
                 st.error(f"Error fetching members: {e}") # Updated error message
@@ -343,7 +343,7 @@ def render_memberships_tab():
                 all_group_plans = api.get_all_group_plans_for_view() # Returns List[GroupPlanView]
                 plan_options_for_select = {
                     plan.id: f"{plan.name} ({plan.duration_days} days, ₹{plan.price or 0:.2f})"
-                    for plan in all_group_plans if plan.status == 'Active' # Assuming 'Active' status
+                    for plan in all_group_plans if plan.is_active  # Use boolean is_active
                 }
             except Exception as e:
                 st.error(f"Error fetching group plans: {e}")
@@ -468,7 +468,7 @@ def render_memberships_tab():
             if st.session_state.confirm_delete_gc_membership_id is not None and \
                st.session_state.confirm_delete_gc_membership_id == st.session_state.selected_gc_membership_id:
 
-                membership_to_delete_info = gc_membership_options.get(st.session_state.confirm_delete_gc_membership_id, "this membership")
+                membership_to_delete_info = f"membership ID {st.session_state.confirm_delete_gc_membership_id}"
                 st.warning(f"Are you sure you want to delete {membership_to_delete_info}? This action cannot be undone.")
 
                 confirm_cols = st.columns(2)
@@ -592,7 +592,7 @@ def render_memberships_tab():
 
             try:
                 all_members = api.get_all_members_for_view()
-                active_members = [member for member in all_members if member.is_active == 1] # UI-side filtering
+                active_members = [member for member in all_members if member.is_active]  # UI-side filtering
                 member_options_for_pt_select = {member.id: f"{member.name} (ID: {member.id})" for member in active_members}
             except Exception as e:
                 st.error(f"Error fetching members: {e}") # Updated error message
@@ -667,16 +667,16 @@ def render_memberships_tab():
                             success = api.update_pt_membership(
                                 membership_id=st.session_state.selected_pt_membership_id,
                                 purchase_date=form_pt_purchase_date.strftime("%Y-%m-%d"),
-                            amount_paid=form_pt_amount_paid,
-                            sessions_purchased=form_pt_sessions_purchased
-                        )
-                        if success:
-                            st.success(f"PT Membership ID {st.session_state.selected_pt_membership_id} updated.")
-                            st.rerun()
-                        else:
-                            st.error(f"Failed to update PT Membership ID {st.session_state.selected_pt_membership_id}.")
-                    except Exception as e:
-                        st.error(f"Error updating PT membership: {e}")
+                                amount_paid=form_pt_amount_paid,
+                                sessions_purchased=form_pt_sessions_purchased
+                            )
+                            if success:
+                                st.success(f"PT Membership ID {st.session_state.selected_pt_membership_id} updated.")
+                                st.rerun()
+                            else:
+                                st.error(f"Failed to update PT Membership ID {st.session_state.selected_pt_membership_id}.")
+                        except Exception as e:
+                            st.error(f"Error updating PT membership: {e}")
 
             if st.session_state.selected_pt_membership_id != "add_new" and pt_delete_button:
                 st.session_state.confirm_delete_pt_membership_id = st.session_state.selected_pt_membership_id
@@ -685,7 +685,7 @@ def render_memberships_tab():
             if st.session_state.confirm_delete_pt_membership_id is not None and \
                st.session_state.confirm_delete_pt_membership_id == st.session_state.selected_pt_membership_id:
 
-                pt_membership_to_delete_info = pt_membership_options.get(st.session_state.confirm_delete_pt_membership_id, "this PT membership")
+                pt_membership_to_delete_info = f"PT membership ID {st.session_state.confirm_delete_pt_membership_id}"
                 st.warning(f"Are you sure you want to delete {pt_membership_to_delete_info}? This action cannot be undone.")
 
                 pt_confirm_cols = st.columns(2)
@@ -943,7 +943,7 @@ def render_group_plans_tab():
                     st.session_state.group_plan_name = selected_plan_data.name or ""
                     st.session_state.group_plan_duration_days = selected_plan_data.duration_days or 30
                     st.session_state.group_plan_default_amount = selected_plan_data.price or 0.0 # DTO has 'price'
-                    st.session_state.group_plan_is_active = (selected_plan_data.status == 'Active') # DTO has 'status'
+                    st.session_state.group_plan_is_active = selected_plan_data.is_active  # Use boolean is_active
                     # Construct display name for readonly field if needed, or use plan.name
                     st.session_state.group_plan_display_name_readonly = f"{selected_plan_data.name} ({selected_plan_data.duration_days} days)"
                     st.session_state.group_plan_form_key = f"group_plan_form_{datetime.now().timestamp()}"
@@ -1152,17 +1152,18 @@ def render_reporting_tab():
     elif st.session_state.renewals_report_data == []:
         st.info("No upcoming group class renewals found (e.g., in the next 30 days).")
 
-tab_titles = ["Members", "Group Plans", "Memberships", "Reporting"]
-tab_members, tab_group_plans, tab_memberships, tab_reporting = st.tabs(tab_titles)
+if __name__ == "__main__":
+    tab_titles = ["Members", "Group Plans", "Memberships", "Reporting"]
+    tab_members, tab_group_plans, tab_memberships, tab_reporting = st.tabs(tab_titles)
 
-with tab_members:
-    render_members_tab()
+    with tab_members:
+        render_members_tab()
 
-with tab_group_plans:
-    render_group_plans_tab()
+    with tab_group_plans:
+        render_group_plans_tab()
 
-with tab_memberships:
-    render_memberships_tab()
+    with tab_memberships:
+        render_memberships_tab()
 
-with tab_reporting:
-    render_reporting_tab()
+    with tab_reporting:
+        render_reporting_tab()
